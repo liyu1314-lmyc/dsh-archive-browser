@@ -2,6 +2,122 @@
 
 本插件的所有重要改动都会记在这里。
 
+## 0.4.0 — 2026-12-29
+
+### 适配 DSH 0.3.0-rc.5
+
+- **恢复**：`workspaceRegistry` 在 0.3.0 移除了 `enqueueOperation` / `requireState` / `setState`，
+  改用官方的 `unarchiveSession(sessionId)`（幂等、持久化并广播）；旧 DSH（≤0.2.x）仍保留旧协议兜底。
+  修好了 0.3.0 上点「恢复到侧边栏」会报
+  `workspaceRegistry does not expose enqueueOperation/requireState/setState` 的问题。
+- **岔出继续对话**：0.3.0 的 `sessions.open()` 已移除，`fork` 成功后改用新的
+  `uiWorkspace.openSession(childId)` 打开子会话（旧版 `sessions.open` 保留为兜底）。
+- **引入当前对话**：0.3.0 把 `conversation` 服务改为会话作用域，并移除了
+  `slash/input-insert-text` 事件 —— 客户端半边取不到根级 `conversation`，现在会退化为
+  **复制到剪贴板**（Ctrl+V 即可；下方状态文字会如实说明）。
+- **版本门槛**：`package.json` 的 `engines.dsh` 声明为 `^0.3.0-rc.5`，旧版 DSH 会被明确拒绝，
+  而不是加载后跑到一半报错。
+- **安装方式**：改用插件管理器的 `install_bundle`（profile 里写 `link:` 依赖 + bundle 列表 +
+  `cordis.patch.yml` 全部由它维护）。不再建议手工把包拷进 profile 的 `node_modules` + 手写 `insert` 行 ——
+  那不是 profile 的依赖，插件管理器装卸别的插件时会被 pnpm 剪掉（移入 `.ignored`），
+  手工 `insert` 行还会和 bundle 行重复、让该行变得不可寻址。
+
+### 新界面：日期树 + 悬浮木抽屉气泡
+
+- **归档列表按日期分叉**：`年份 → 月份 → 会话` 三层折叠树。年份、月份都是独立可点的文件夹行，
+  各自带会话数量（`2026 年 · 48 个会话` → `12 月 · N 个会话`）；顶部有「全部展开 / 全部收起」。
+  首次打开只展开最新年份下最新的那个月，其余默认折叠，归档多了也不用翻一整屏；
+  展开状态存 `localStorage` 的 `dsh-archive-browser.tree.v1`，下次打开保持。
+  排序按钮仍作用于每个月内部的会话行；年份/月份始终按时间从新到旧排列，未知时间的归到最后。
+- **入口改成悬浮窗气泡**：右下角固定一颗 62×62 的圆形气泡，悬停微微上浮并浮出「归档会话」提示。
+  气泡里是手绘的**木色抽屉**（内联 SVG：棕木渐变柜体、抽屉面板、木纹、金色把手与两颗螺钉）——
+  棕的木色，不依赖任何外部图片/字体。入口不再插进搜索框右边，也就不再依赖 `_searchSlot` 这个
+  官方内部类名；面板开关后气泡外圈亮起暖色表示已打开。
+
+## 0.3.1 — 2026-10-17
+
+### 修复：二级界面「← 返回列表」在长内容里滚出屏幕
+
+- 查看内容 / 影响面 的头部改为 sticky 吸顶：滚到长转录最底部也能直接点「← 返回列表」。
+- 兼容 DSH 0.2.1 的会话文件名 `session.v4.jsonl.zstd`（旧名字 `session.jsonl.zstd` 仍然识别）。
+
+## 0.3.0 — 2026-10-03
+
+### 新增：区头入口（搜索框右边）+ 面板里的显隐开关
+
+- 工作区区头那一行里，**搜索框正右边**多一个 **28px 文件柜图标按钮**：点一下打开归档面板
+  （图标是内联 SVG；官方图标集只有归档盒、没有文件柜，而 🗄 emoji 是全彩的，和整排单色线框不搭）
+- `显示已归档 / 隐藏已归档` 开关搬到**面板（二级界面）里**：那里宽度够，能给开关配文字标签。
+  区头那行只有 36px 高、可用余量约 80–100px，塞不下"带字的开关"
+- **开关直接调用官方那份 store 的 `setArchivedFilter`**（见下一条「借官方 store」），实时生效、**不刷新页面**
+
+### 变更：借官方那份筛选 store（不再"编辑 localStorage + 刷新"）
+
+- **发现**：官方 `dsh-client-ui-workspace` 把自己的查看 store **挂在 slot 注册上**
+  （`ctx.slots.register({ name: 'sidebar.workspaces', store: viewStore, … })`），
+  而 ui-slots 的 `entries(key)` 会把这个注册对象（含 `store`）交出来 —— 所以插件能拿到**官方同一份实例**：
+  ```js
+  const view = ctx.get('slots').entries('sidebar.workspaces')[0].store.create()
+  view.actions.setArchivedFilter('show')   // 与官方「视图选项 → 筛选」同一个调用
+  view.getSnapshot().archivedFilter        // 实时读
+  view.subscribe(fn)                       // 官方菜单改了，这边跟着变
+  ```
+- 因此开关现在是**实时**的：点一下列表当场变，不刷新页面、面板不会被关掉、持久化交给 store 自己的 persistence。
+  信标会写 `official filter store found (live path; no reload needed)` 与 `live store action; no reload`。
+- **兜底保留**：store 挂在注册上是**内部细节**（不是公开服务），官方换实现后可能就没了。
+  所以全程 feature-detect + try/catch；借不到退回"合并写入 `dsh.workspace.view.v5` + 请外壳刷新一次"
+  （并自动重开面板，见下一条修复）。
+- 两条路径分别由 client_harness 第 13 组（实时）与第 9 组（兜底）钉住；第 13 组还会验证
+  "官方菜单改了筛选，面板里的开关跟着变"。
+
+### 变更：面板对齐官方设计系统
+
+- 面板标题走官方 `Modal` 的标题规格（16px/500），按钮走官方 `Button` 的 `.sm` + `.outline`
+  （28px 高、0.5px 描边、`--dsw-radius-sm`），hover / focus 用 `--dsw-alias-interactive-bg-hover`
+  与 `--dsw-focus-ring-*`
+- 面板卡片优先用**不透明**的 `--dsw-alias-bg-layer-2`；壁纸类半透明主题下仍退回插件自己算的不透明底色
+- 面板里的开关逐条复刻官方 `Switch.module.css`（36×20 胶囊 / 16px 滑块 / `aria-checked` 决定外观）
+- **二级界面整体统一到官方设计系统**（每个零件对着官方一个模块做，详见 README「关键设计决策 0.7」）：
+  - 行：官方列表行规格 —— `--dsw-radius-md` + hover `interactive-bg-hover` + 0.5px `border-l1` 分隔线
+    （不再是自绘的边框盒子）；标题 14/20 字重 500、meta 12/17 `label-tertiary`、首句 13/20 `label-secondary`
+  - 胶囊标签 → 官方 `Tag.module.css`：11/17、999px、tone 用
+    `color-mix(in srgb, 状态令牌 10~12%, transparent)`，**手写 hex 全部消失**
+  - 工具块 → `CodeCard.module.css`（`markdown-code-block` 底 + `radius-md` + 等宽 12/18）
+  - 小节标题 → `DisclosureRow.module.css`（24px 行高 / 13/24 / `label-tertiary`）
+  - 按钮层级 → `Button.module.css`：每行主操作（查看内容）用 `.primary` 实底，其余 `.outline`
+  - 三种"声音"与状态行改用官方状态令牌（business / success / error / tertiary），替换早先自选的蓝绿色
+  - 空列表用官方"图标在上、文字在下"占位；滚动条用侧栏那对 `scrollbar-*` 令牌
+  - 唯一保留自算颜色的仍只有卡片底色（壁纸主题的不透明守卫）
+- 开关的说明文案按**实际路径**生成：实时路径写"（点击切换）"，兜底路径才写"（点击切换，会刷新页面）"
+
+### 修复 ⚠️ 刷新页面会崩：`web boot: 1 entry did not activate`
+
+- **症状**：点那颗开关（它会刷新页面）之后页面起不来，报
+  `Error: web boot: 1 entry did not activate / dsh-archive-browser: import failed`，
+  外壳随即重启（`logs/crash-*-web-boot.log`）。**只在刷新/重开页面时**出现，热重载一切正常。
+- **根因**：外壳的 web boot 等所有客户端条目激活，把没激活的报成启动失败；而"激活"的窗口只覆盖到
+  `apply()` 返回为止。早期版本在 `apply()` 里 `require('react-dom/client')` + 建 ReactDOM root + 首次渲染——
+  时间戳钉死了因果：boot 的检查在 `14:47:31.089`，本插件 fiber 直到 `.201` 才起来，于是被判成"没激活"
+  （外壳只看到 fiber 为空，所以渲染层控制台里也**没有**对应的 import 错误可查）。
+- **修法**：把客户端半边做成**零依赖 + 激活期不干重活**——入口按钮、面板、面板里的开关**全是手写 DOM**，
+  `lib/client.js` 里 `require(` 出现 **0 次**；不再用 React / ReactDOM；`dsh.client.inject` 收成**空数组**；
+  `apply()` 只做：建节点、插进去、装 `MutationObserver`、读一个 localStorage 标记。
+- **教训（已写进 README「关键设计决策 0.5」）**：改客户端半边后，回归项必须包括**刷一次页面**；
+  热重载通过不代表 boot 会通过。
+
+### 内部
+
+- 样式表改为**按 id 找回旧节点并替换内容**：热重载后旧 `<style>` 还在，只按 id 跳过会让新规则不生效
+  （实测踩过：入口变成一颗裸按钮）
+- 入口挂载后往信标写一条**实测几何**
+  （`layout entry=[…] seat=[…] display=… buttons=… leftNeighbour/rightNeighbour`），
+  再配 `MutationObserver`，把"静默不挂载"变成可读事实
+- client_harness 扩到 **12 组**：位置（搜索位右边）、单一按钮、**零 `require`**、面板开关的合并写入 +
+  一次 reload + 重开标记、`仅显示已归档` 读作开、无锚点时不挂载也不抛错、带标记的 boot 自动重开面板、
+  dispose 清理
+- `显示已归档` 需要**刷新一次页面**才生效：官方把该状态存在浏览器本地 store
+  （`localStorage: dsh.workspace.view.v5`）里且无对外 API，插件只能合并写入后请外壳 reload
+
 ## 0.2.3 — 2026-09-12
 
 ### 新增：「查看内容」按角色可视化

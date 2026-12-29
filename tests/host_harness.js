@@ -8,7 +8,7 @@
  *
  * Usage: node tests/host_harness.js
  */
-import { apply } from '../lib/index.js';
+import { apply, unarchiveViaRegistry } from '../lib/index.js';
 
 let failures = 0;
 function check(label, ok, detail) {
@@ -149,6 +149,25 @@ check('registry write protocol used', registryCalls.includes('enqueueOperation')
 const againRes = await callRoute('POST', '/archive-browser/api/restore', { sessionId: 'session-not-archived' });
 check('restoring a non-archived id is a no-op', againRes.json && againRes.json.value && againRes.json.value.changed === false,
   JSON.stringify(againRes.json && againRes.json.value));
+
+console.log('\n=== 7) restore via DSH 0.3+ registry.unarchiveSession ===');
+const apiState = { archived: ['session-api-a', 'session-api-b'] };
+const apiCalls = [];
+const apiRegistry = {
+  async unarchiveSession(id) {
+    apiCalls.push('unarchiveSession:' + id);
+    apiState.archived = apiState.archived.filter((x) => x !== id);
+  },
+};
+const apiFirst = await unarchiveViaRegistry(apiRegistry, 'session-api-a', () => apiState.archived);
+check('official unarchiveSession is called', apiCalls.includes('unarchiveSession:session-api-a'), apiCalls.join(','));
+check('official restore reports changed + remaining',
+  apiFirst.changed === true && apiFirst.remaining === 1, JSON.stringify(apiFirst));
+const apiAgain = await unarchiveViaRegistry(apiRegistry, 'session-api-a', () => apiState.archived);
+check('official restore of a non-archived id is a no-op',
+  apiAgain.changed === false && apiAgain.remaining === 1, JSON.stringify(apiAgain));
+check('legacy state protocol is not touched when the official API exists',
+  !apiCalls.some((c) => c.startsWith('enqueue')), apiCalls.join(','));
 
 console.log('\n' + (failures === 0 ? 'ALL HOST-HARNESS CHECKS PASSED' : failures + ' CHECK(S) FAILED'));
 process.exit(failures === 0 ? 0 : 1);

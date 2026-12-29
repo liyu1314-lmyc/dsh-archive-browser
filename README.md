@@ -13,17 +13,23 @@
 
 ## ✨ 功能
 
-侧边栏底部会出现一个 **🗄 已归档** 按钮，点开面板后，每个归档会话提供五项操作：
+**右下角**有一颗 62×62 的圆形**悬浮气泡**，里面是手绘的**木色抽屉**（棕木渐变 + 木纹 + 金色把手，内联 SVG）。
+悬停时气泡上浮并在左侧浮出「归档会话」提示；点开面板后，每个归档会话提供以下操作：
 
 | 操作 | 说明 | 实现方式 |
 |---|---|---|
 | **查看内容** | 面板内渲染对话转录，**按角色上色**：▎你（蓝）· ▎助手（绿）· ▎工具（灰，紧凑等宽并显示"它干了什么"） | host 读取并逐帧解码会话文件 |
 | **影响面** | **只读**体检：这个会话在你的电脑上动过哪些文件、跑过哪些命令、派生出了哪些会话 | host 解析 `tool/call` + `tool/result` |
-| **恢复到侧边栏** | 从归档集合移除，会话重新出现在左侧列表（**无需刷新**） | 写 `workspaceRegistry`，触发官方增量广播 |
-| **引入当前对话** | 把归档内容整理成 digest 写入当前输入框 | `conversation` 服务 → `slash/input-insert-text` 事件 → 剪贴板（三层降级）|
-| **岔出继续对话** | 从归档会话岔出一个新的活会话并打开 | `sessions.fork({ increaseTitle: true })` |
+| **恢复到侧边栏** | 从归档集合移除，会话重新出现在左侧列表（**无需刷新**） | `workspaceRegistry.unarchiveSession`（DSH 0.3+；旧版走状态协议兜底） |
+| **引入当前对话** | 把归档内容整理成 digest 复制到剪贴板（Ctrl+V 即可） | 剪贴板（DSH 0.3 的 conversation 改为会话作用域，自动插入路径取不到，自动降级）|
+| **岔出继续对话** | 从归档会话岔出一个新的活会话并打开 | `sessions.fork({ increaseTitle: true })` + `uiWorkspace.openSession` |
 
 列表显示：**标题、最后活动时间、工作区、消息数（用户/助手）、首条消息预览**，以及岔出关系。
+
+> **日期树**：归档列表按 **年份 → 月份 → 会话** 三层折叠分组（按最后活动时间，取不到才用创建时间）。
+> 每个年份/月份都是独立可点的文件夹行并显示会话数；顶部「全部展开 / 全部收起」。
+> 首次打开只展开最新年份下最新的月份，其余折叠；展开状态会记住（`dsh-archive-browser.tree.v1`）。
+> 「顺序」按钮只决定每个月内部会话行的先后，年份/月份始终从新到旧。
 
 > **默认顺序是「最近活动↓」**（最近用过的排最上面）。顶部有「**顺序**」按钮，点一下换一种排法：
 > **最近活动↓ → 最近活动↑ → 归档顺序 → 标题**，选择会记住（下次打开还是它）。
@@ -56,52 +62,38 @@
 
 ## 📦 安装
 
-### 方式一：从 GitHub 下载（**现在就能用**）
+**当前版本 0.4.0**，`engines.dsh` 声明为 `^0.3.0-rc.5`（在 DSH 0.3.0-rc.5 上实测）。
+
+### 方式一：从 GitHub 下载（现在就能用）
 
 1. **下载 ZIP**：[`codeload.github.com/.../zip/refs/heads/main`](https://codeload.github.com/liyu1314-lmyc/dsh-archive-browser/zip/refs/heads/main)
+   （或在仓库页 Code → Download ZIP），解压出一个 `dsh-archive-browser-main\` 目录。
+2. 打开 DSH **插件** 页 → **添加插件** → 选择解压出来的目录。
+   （这一步会由插件管理器把目录以 `link:` 写进 profile 的依赖与 `dsh.profile.bundles`，bundle 自带的
+   `cordis.patch.yml` 负责插入 `archive-browser` 行。）
+3. 若 host 半没有自动重载，重启一次 DSH Desktop 即可；入口出现在工作区区头搜索框右侧。
 
-   （或在仓库页 Code → Download ZIP。注：部分网络下 `github.com` 网页打不开，但上面这个直链可以。）
+> ⚠️ **不要**手工把包拷进 `profiles\desktop\node_modules\` 再手写 `cordis.patch.yml` 的 `insert` 行 ——
+> 那是 0.2.x 时代的手动挂载法：它不是 profile 的依赖，下一次插件管理器安装/卸载别的插件时会被
+> pnpm 当成多余包剪掉（移入 `node_modules\.ignored\`），入口就悄悄消失了。也不要同时保留手工
+> `insert` 行和 bundle 行（id 重复会让该行变成不可寻址）。
 
-2. **解压后**把顶层目录 `dsh-archive-browser-main` **改名并放进**：
-
-   ```
-   <DSH_HOME>\profiles\desktop\node_modules\dsh-archive-browser\
-   ```
-
-   `<DSH_HOME>` 默认是 `C:\Users\<你的用户名>\.dsh`。
-   放好后该目录里应该直接能看到 `package.json`、`lib\`、`cordis.patch.yml`。
-
-3. **在该 profile 的 `cordis.patch.yml` 里追加**：
-
-   ```yaml
-   - insert:
-       - id: archive-browser
-         name: 'dsh-archive-browser'
-   ```
-
-   （这个文件默认内容可能只是一行 `[]` —— 如果有 `[]`，把它替换成上面的内容；如果已有其它条目，就追加到数组里。）
-
-4. **重启 DSH Desktop**。侧边栏底部就会出现 **🗄 已归档**。
-
-> 第 4 步不能省：host 半的 HTTP 路由要在启动时挂载。不重启的话，点「影响面」会报
-> `unknown archive api method "impact"`。
-
-### 方式二：官方 CLI（**需要先发布到 npm**）
+### 方式二：官方 CLI（需要先发布到 npm）
 
 ```powershell
 dsh plugin --profile desktop add dsh-archive-browser
 ```
 
 > ⚠️ 本包**尚未发布到 npm**（截至 2026-09-11，`registry.npmjs.org/dsh-archive-browser` 返回 404），
-> 所以这条命令现在会报"找不到包"。发布到 npm 之后它会自动完成上面第 2~3 步。
+> 所以这条命令现在会报"找不到包"。
 
 ### 🔧 改代码之后要不要重启？
 
 > - 改 **client 半（`lib/client.js`）**：被 `dsh-client-hmr` 自动热重载，**不必重启、不必刷新**。
-> - 改 **host 半（`lib/index.js` / `lib/archive-core.js`）**：**需要重启 DSH**
->   （实测：只改 host 文件不会自动重载，等 30 秒也不会）。
-> - **首次安装后也要重启一次** —— host 半的 HTTP 路由要挂载，否则点「影响面」会报
->   `unknown archive api method "impact"`。
+> - 改 **host 半（`lib/index.js` / `lib/archive-core.js`）**：**需要重启 DSH**，或在插件管理器里对
+>   `archive-browser` 行做一次 `set_plugin enabled=true` 触发行重载（实测会重新 `apply`）。
+> - 通过 `plugin_manager install_bundle` 安装本目录时，若已装过，会提示 `already-installed` 并给出同一句
+>   `set_plugin` 指引。
 
 ## 🧱 架构
 
@@ -140,7 +132,13 @@ abdicated = new WeakSet()
 ### 2. 恢复必须走 `workspaceRegistry`，绝不能直接改 `workspace.json`
 
 `WorkspaceRegistry` 在内存里持有自己的 `state`，直改文件会被它下一次写入**覆盖**，
-并触发启动时的一致性校验失败。正确做法是镜像 `archiveSession` 的写入协议：
+并触发启动时的一致性校验失败。**DSH 0.3.0-rc.5 起用官方 API**：
+
+```js
+await registry.unarchiveSession(id);   // 幂等；持久化并广播，侧边栏自动放回该行
+```
+
+`0.2.x` 及更早没有这个 API，旧协议仍保留作兜底（镜像内部状态机）：
 
 ```js
 registry.enqueueOperation(async () => {
@@ -153,15 +151,16 @@ registry.enqueueOperation(async () => {
 });
 ```
 
-写入后会广播 `{type:'archived'}` 增量，浏览器侧**已经接好了**这个通道，所以侧边栏会自动把该行放回来。
+两种路径都会广播归档集合的变化，浏览器侧**已经接好了**这个通道，侧边栏会自动把该行放回来。
 
 > 为什么客户端不能自己 `open` 归档会话：`uiWorkspace.clearArchivedCurrent()` 订阅了 `sessions.list`，
 > 会把任何选中归档会话的操作在下个微任务里回滚。**必须先在 host 侧把 id 移出归档集合。**
 
 ### 3. 会话文件是多帧 zstd，必须逐帧解码
 
-会话存于 `<DSH_HOME>/sessions/<cwd 编码>/<sessionId>/session.jsonl.zstd`，
-是**多个 zstd 帧拼接**的容器。Node 的 `zstdDecompressSync` 与流式解压**只解第一帧**，
+会话存于 `<DSH_HOME>/sessions/<cwd 编码>/<sessionId>/session.v4.jsonl.zstd`
+（旧版叫 `session.jsonl.zstd`，两种名字都兼容），是**多个 zstd 帧拼接**的容器。
+Node 的 `zstdDecompressSync` 与流式解压**只解第一帧**，
 所以 `archive-core.js` 复刻了 DSH 官方的 `scanZstdFrames` 结构扫描算法逐帧解码。
 
 元数据来源（JSONL 记录）：
@@ -194,9 +193,10 @@ node tests/client_harness.js   # 客户端交互（假 DOM + 假 fetch，真实�
 ## ⚠️ 已知限制
 
 1. **岔出需要"已完成的回合"**：没有任何助手消息的会话会报 `session/fork-unavailable`（DSH 自身限制）。
-2. **"引入当前对话"是尽力而为**：会话作用域事件未必跨作用域到达，故实现了三层降级，最差退化为复制到剪贴板。
-3. **`workspaceRegistry` 的 `setState` / `requireState` / `enqueueOperation` 是 TS 私有但运行时公开的内部接口**
-   （因为没有公开的取消归档 API）。升级 DSH 版本后建议回归验证。
+2. **"引入当前对话"是尽力而为**：DSH 0.3.0 把 `conversation` 改为会话作用域、移除了根侧 `conversation` 服务与
+   `slash/input-insert-text` 事件，所以现在实际会退化为**复制到剪贴板**（Ctrl+V 到输入框即可）。
+3. **取消归档**：DSH 0.3.0-rc.5 起调用官方的 `workspaceRegistry.unarchiveSession(sessionId)`；
+   老版本仍保留 `enqueueOperation` / `requireState` / `setState` 旧协议兜底。升级 DSH 版本后建议回归验证。
 4. **host 路由受 DSH 的令牌/来源守卫保护**，跨源访问会被拒绝（属预期行为）。
 
 ## 📄 License

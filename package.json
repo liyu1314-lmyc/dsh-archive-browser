@@ -1,7 +1,7 @@
 {
   "name": "dsh-archive-browser",
-  "version": "0.2.3",
-  "description": "Browse archived DSH sessions and re-invoke them: view the transcript, inspect what a session touched, restore to the sidebar, inject into the current conversation, or fork a new session.",
+  "version": "0.4.0",
+  "description": "Browse archived DSH sessions by year/month from a floating wooden-drawer bubble and re-invoke them: view the transcript, inspect what a session touched, restore to the sidebar, copy into the current conversation, or fork a new session.",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",
@@ -46,14 +46,12 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "inject": [
-        "@deepseek-ai/dsh-client-ui-slots",
-        "@deepseek-ai/dsh-client-locale"
-      ],
+      "inject": [],
       "platform": "web"
     }
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20",
+    "dsh": "^0.3.0-rc.5"
   }
 }
