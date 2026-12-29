@@ -1,6 +1,6 @@
 {
   "name": "dsh-archive-browser",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Browse archived DSH sessions by year/month from a floating wooden-drawer bubble and re-invoke them: view the transcript, inspect what a session touched, restore to the sidebar, copy into the current conversation, or fork a new session.",
   "type": "module",
   "license": "MIT",
