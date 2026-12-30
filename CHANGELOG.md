@@ -2,6 +2,20 @@
 
 本插件的所有重要改动都会记在这里。
 
+## 0.5.0 — 2026-12-30
+
+### 适配 DSH 0.4.0-rc.2（找回消失的抽屉气泡）
+
+- **现象**：DSH 升级到 0.4.0-rc.2 后气泡入口消失。原因不是位置丢失，而是 `engines.dsh`
+  还写着 `^0.3.0-rc.5`（不包含 0.4），DSH 启动时直接跳过了整个插件 bundle。
+  把 `engines.dsh` 改为 `^0.4.0-rc.2` 并重新安装后恢复；之前拖到的位置也原样保留。
+- **工作区存储 v3**：DSH 0.4 把 `workspace` 存储域升级到 version 3 —— 工作区不再有 `path`，
+  目录移到了 `defaultEnvironmentId` 指向的 `environments[id].resources`（第一个 `kind: 'dir'` 是主目录）。
+  `archive-core.js` 现在兼容两种格式：v3 从默认环境解析出主目录、v2 继续直接读 `path`；
+  归档列表里的「工作区」名称不会再丢。
+- 其余用到的宿主/客户端接口（`webServer` 路由、`workspaceRegistry.unarchiveSession`、
+  `sessions.fork`、`uiWorkspace.openSession`、官方筛选 store）在 0.4.0-rc.2 中保持可用，无需改动。
+
 ## 0.4.1 — 2026-12-29
 
 ### 悬浮气泡可以拖动

@@ -8,7 +8,11 @@
  *
  * Usage: node tests/host_harness.js
  */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { apply, unarchiveViaRegistry } from '../lib/index.js';
+import { readWorkspaceStorage, listWorkspaces } from '../lib/archive-core.js';
 
 let failures = 0;
 function check(label, ok, detail) {
@@ -168,6 +172,44 @@ check('official restore of a non-archived id is a no-op',
   apiAgain.changed === false && apiAgain.remaining === 1, JSON.stringify(apiAgain));
 check('legacy state protocol is not touched when the official API exists',
   !apiCalls.some((c) => c.startsWith('enqueue')), apiCalls.join(','));
+
+console.log('\n=== 8) workspace storage v3 (DSH 0.4) path resolution ===');
+const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-archive-ws-'));
+try {
+  fs.mkdirSync(path.join(tmpHome, 'storages'), { recursive: true });
+  fs.writeFileSync(path.join(tmpHome, 'storages', 'workspace.json'), JSON.stringify({
+    unit: { name: 'workspace', version: 3 },
+    global: { archivedSessionIds: [] },
+    tables: {
+      workspaces: {
+        w1: { title: 'whale-workspace', defaultEnvironmentId: 'e1', sessionIds: [] },
+      },
+      environments: {
+        e1: { resources: [{ kind: 'dir', path: 'D:\\whale-workspace' }, { kind: 'dir', path: 'D:\\other' }] },
+      },
+    },
+  }), 'utf8');
+  const v3 = readWorkspaceStorage(tmpHome);
+  const listedV3 = listWorkspaces(v3.workspaces);
+  check('v3 workspace path comes from the default environment main directory',
+    listedV3.length === 1 && listedV3[0].path === 'D:\\whale-workspace' && listedV3[0].title === 'whale-workspace',
+    JSON.stringify(listedV3));
+
+  // v2 (older DSH) still carries path directly and must keep working.
+  fs.writeFileSync(path.join(tmpHome, 'storages', 'workspace.json'), JSON.stringify({
+    unit: { name: 'workspace', version: 2 },
+    global: { archivedSessionIds: [] },
+    tables: { workspaces: { w2: { title: 'old', path: 'D:\\old-ws', sessionIds: [] } } },
+  }), 'utf8');
+  const v2 = readWorkspaceStorage(tmpHome);
+  check('v2 workspace path is still read directly',
+    listWorkspaces(v2.workspaces)[0]?.path === 'D:\\old-ws', JSON.stringify(listWorkspaces(v2.workspaces)));
+} finally {
+  fs.rmSync(tmpHome, { recursive: true, force: true });
+}
+const realListed = listWorkspaces(readWorkspaceStorage().workspaces);
+check('real 0.4 storage resolves at least one workspace directory',
+  realListed.some((w) => typeof w.path === 'string' && w.path.length > 0), JSON.stringify(realListed));
 
 console.log('\n' + (failures === 0 ? 'ALL HOST-HARNESS CHECKS PASSED' : failures + ' CHECK(S) FAILED'));
 process.exit(failures === 0 ? 0 : 1);
