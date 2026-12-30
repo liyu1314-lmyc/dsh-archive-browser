@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { apply, unarchiveViaRegistry } from '../lib/index.js';
+import { apply, inject as hostInject, unarchiveViaRegistry } from '../lib/index.js';
 import { readWorkspaceStorage, listWorkspaces } from '../lib/archive-core.js';
 
 let failures = 0;
@@ -61,6 +61,8 @@ const ctx = {
 };
 
 console.log('=== 1) apply registers the route ===');
+check('webServer is the only hard dependency (workspaceRegistry is optional)',
+  Array.isArray(hostInject) && hostInject.length === 1 && hostInject[0] === 'webServer', JSON.stringify(hostInject));
 apply(ctx);
 check('route registered', route !== null);
 check('route is a prefix route', route && route.kind === 'prefix');
